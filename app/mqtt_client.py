@@ -3,24 +3,33 @@ import os
 import json
 
 def parse_payload(topic, raw_bytes):
-    # Extract run_id, sequence_number, device_id, event_timestamp from topic
-    parts = topic.split('/')
-    run_id = parts[1]
-    sequence_number = parts[2]
-    device_id = parts[3]
-    event_timestamp = parts[4]
-    
-    # Parse payload JSON
-    payload_json = json.loads(raw_bytes.decode('utf-8'))
-    
-    return {
-        'topic': topic,
-        'run_id': run_id,
-        'sequence_number': sequence_number,
-        'device_id': device_id,
-        'event_timestamp': event_timestamp,
-        'payload_json': payload_json
-    }
+    try:
+        # Extract run_id, sequence_number, device_id, event_timestamp from topic
+        parts = topic.split('/')
+        if len(parts) != 5 or parts[0] != 'group04':
+            raise ValueError("Invalid topic format")
+        run_id = parts[1]
+        sequence_number = parts[2]
+        device_id = parts[3]
+        event_timestamp = parts[4]
+        
+        # Parse payload JSON
+        payload_json = json.loads(raw_bytes.decode('utf-8'))
+        
+        return {
+            'topic': topic,
+            'run_id': run_id,
+            'sequence_number': sequence_number,
+            'device_id': device_id,
+            'event_timestamp': event_timestamp,
+            'telemetry': payload_json
+        }
+    except json.JSONDecodeError:
+        print("Invalid JSON payload")
+        return None
+    except ValueError as e:
+        print(f"Invalid topic: {e}")
+        return None
 
 def on_connect(client, userdata, flags, rc):
     if rc == 0:
@@ -29,7 +38,8 @@ def on_connect(client, userdata, flags, rc):
 
 def on_message(client, userdata, msg):
     event_dict = parse_payload(msg.topic, msg.payload)
-    insert_event(event_dict)
+    if event_dict:
+        insert_event(event_dict)
 
 def init_mqtt_client():
     client = mqtt.Client()

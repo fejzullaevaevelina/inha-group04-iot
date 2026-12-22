@@ -40,7 +40,7 @@ def insert_event(event_dict):
         event_dict['sequence_number'],
         event_dict['device_id'],
         event_dict['event_timestamp'],
-        json.dumps(event_dict['payload_json'])
+        json.dumps(event_dict['telemetry'])
     )
     cursor.execute(query, values)
     cnx.commit()
