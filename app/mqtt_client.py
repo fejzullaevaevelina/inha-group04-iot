@@ -1,21 +1,31 @@
-import paho.mqtt.client as mqtt
-import os
 import json
+from datetime import datetime, timezone
 
 def parse_payload(topic, raw_bytes):
     try:
-        # Extract run_id, sequence_number, device_id, event_timestamp from topic
+        # Extract run_id and device_id from topic: group04/{run_id}/0/{device_id}/telemetry
         parts = topic.split('/')
         if len(parts) != 5 or parts[0] != 'group04':
             raise ValueError("Invalid topic format")
         run_id = parts[1]
-        sequence_number = parts[2]
         device_id = parts[3]
-        event_timestamp = parts[4]
-        
+
         # Parse payload JSON
         payload_json = json.loads(raw_bytes.decode('utf-8'))
-        
+
+        raw_seq = payload_json.get('sequence_number', parts[2])
+        try:
+            sequence_number = int(raw_seq)
+        except (TypeError, ValueError):
+            sequence_number = raw_seq
+
+        event_timestamp = (
+            payload_json.get('event_timestamp')
+            or payload_json.get('timestamp')
+            or parts[4]
+            or datetime.now(timezone.utc).isoformat()
+        )
+
         return {
             'topic': topic,
             'run_id': run_id,
@@ -30,22 +40,3 @@ def parse_payload(topic, raw_bytes):
     except ValueError as e:
         print(f"Invalid topic: {e}")
         return None
-
-def on_connect(client, userdata, flags, rc):
-    if rc == 0:
-        print("Connected to MQTT Broker!")
-        client.subscribe(os.getenv('MQTT_TOPIC_PREFIX') + '#')
-
-def on_message(client, userdata, msg):
-    event_dict = parse_payload(msg.topic, msg.payload)
-    if event_dict:
-        insert_event(event_dict)
-
-def init_mqtt_client():
-    client = mqtt.Client()
-    client.on_connect = on_connect
-    client.on_message = on_message
-    client.username_pw_set(os.getenv('MQTT_USERNAME'), os.getenv('MQTT_PASSWORD'))
-    client.tls_set_context(mqtt.ssl.CERT_REQUIRED, ca_certs=os.getenv('MQTT_CA_CERTS'))
-    client.connect(os.getenv('MQTT_HOST'), int(os.getenv('MQTT_PORT')), 60)
-    client.loop_forever()
