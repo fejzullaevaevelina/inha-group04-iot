@@ -9,6 +9,15 @@ function badgeClass(status) {
   return "badge badge-unavailable";
 }
 
+function formatDelta(val) {
+  if (val === null || val === undefined) return "<span>-</span>";
+  const num = Number(val);
+  if (Number.isNaN(num)) return "<span>-</span>";
+  if (num > 0) return `<span class="delta-pos">+${num}</span>`;
+  if (num < 0) return `<span class="delta-neg">${num}</span>`;
+  return "<span>0</span>";
+}
+
 async function refreshDashboard() {
   const device = document.getElementById("deviceFilter").value;
   const win = document.getElementById("windowFilter").value;
@@ -19,25 +28,25 @@ async function refreshDashboard() {
 
   const cardsEl = document.getElementById("lineCards");
   cardsEl.innerHTML = "";
+
   for (const line of data.lines || []) {
     const t = line.telemetry || {};
     const d = line.deltas || {};
-    const rows = FIELDS.map((k) => {
-      const val = t[k] ?? "-";
-      const delta = d[k] !== undefined && d[k] !== null ? d[k] : "-";
-      return `<tr><td>${k}</td><td>${val}</td><td>${delta}</td></tr>`;
+    const rows = FIELDS.map((key) => {
+      const val = t[key] !== null && t[key] !== undefined ? t[key] : "-";
+      return `<tr><td>${key}</td><td>${val}</td><td>${formatDelta(d[key])}</td></tr>`;
     }).join("");
 
-    const card = document.createElement("div");
+    const card = document.createElement("article");
     card.className = "card";
     card.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;">
+      <div class="card-head">
         <strong>${line.device_id}</strong>
         <span class="${badgeClass(line.status)}">${line.status}</span>
       </div>
-      <div style="font-size:12px;color:#94a3b8;margin-top:4px;">run: ${line.run_id || "-"} | seq: ${line.sequence_number ?? "-"}</div>
+      <div class="meta">run: ${line.run_id || "-"} | seq: ${line.sequence_number ?? "-"} | samples: ${line.samples ?? 0}</div>
       <table>
-        <thead><tr><th>Metric</th><th>Value</th><th>Delta</th></tr></thead>
+        <thead><tr><th>Field</th><th>Value</th><th>Delta</th></tr></thead>
         <tbody>${rows}</tbody>
       </table>
     `;
@@ -47,14 +56,17 @@ async function refreshDashboard() {
   const alertsEl = document.getElementById("alertsList");
   const alerts = data.alerts || [];
   alertsEl.innerHTML = alerts.length
-    ? alerts.map((a) => `<div class="alert-item">[${a.severity}] ${a.device_id}: ${a.message}</div>`).join("")
+    ? alerts.map((a) => {
+        const cls = a.severity === "CRIT" ? "alert-item alert-crit" : "alert-item alert-warn";
+        return `<div class="${cls}"><strong>[${a.severity}]</strong> ${a.device_id}: ${a.message}</div>`;
+      }).join("")
     : `<div class="alert-item">No active alerts</div>`;
 
   const chartsRes = await fetch(`/api/charts?device=${encodeURIComponent(device)}&window=${encodeURIComponent(win)}`);
   if (chartsRes.ok) {
     const c = await chartsRes.json();
-    document.getElementById("chartMeta").textContent =
-      `Window: ${c.window} | Points: ${(c.series?.throughput || []).length}`;
+    const pts = (c.series && c.series.throughput) ? c.series.throughput.length : 0;
+    document.getElementById("chartMeta").textContent = `Window: ${c.window} | Points: ${pts}`;
   }
 }
 

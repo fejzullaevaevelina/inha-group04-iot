@@ -1,75 +1,30 @@
 import io
 import os
-from flask import Flask, Response, jsonify, render_template_string
+import time
+from threading import Lock
+
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from flask import Flask, Response, jsonify, request
 
 app = Flask(__name__)
-
-HTML_TEMPLATE = """<!doctype html>
-<html>
-<head><meta charset="utf-8"><title>Group 4 IoT Dashboard</title></head>
-<body>
-  <h1>Group 4 — Smart Production Line Monitoring</h1>
-  <p>Status: OK | Topic prefix: {{ topic_prefix }}</p>
-  <img src="/charts/throughput.png" alt="Throughput chart" style="max-width:720px;display:block;margin-bottom:16px;">
-  <img src="/charts/latency.png" alt="Latency chart" style="max-width:720px;display:block;">
-</body>
-</html>"""
-
-@app.route("/health")
-def health():
-    return jsonify({"status": "ok", "group": 4}), 200
-
-@app.route("/")
-def index():
-    return render_template_string(HTML_TEMPLATE, topic_prefix=os.getenv("MQTT_TOPIC_PREFIX", "group04/#"))
-
-@app.route("/charts/throughput.png")
-def throughput_chart():
-    fig, ax = plt.subplots(figsize=(7, 3))
-    runs = ["Run 1", "Run 2", "Run 3", "Run 4"]
-    counts = [120, 145, 138, 160]
-    ax.bar(runs, counts)
-    ax.set_title("Telemetry Events per Run")
-    ax.set_ylabel("Events")
-    buf = io.BytesIO()
-    fig.tight_layout()
-    fig.savefig(buf, format="png")
-    plt.close(fig)
-    buf.seek(0)
-    return Response(buf.getvalue(), mimetype="image/png")
-
-@app.route("/charts/latency.png")
-def latency_chart():
-    fig, ax = plt.subplots(figsize=(7, 3))
-    seq = [1, 2, 3, 4, 5, 6]
-    ms = [18, 22, 19, 25, 20, 17]
-    ax.plot(seq, ms, marker="o")
-    ax.set_title("MQTT Broker Latency (ms)")
-    ax.set_xlabel("Sequence")
-    ax.set_ylabel("ms")
-    buf = io.BytesIO()
-    fig.tight_layout()
-    fig.savefig(buf, format="png")
-    plt.close(fig)
-    buf.seek(0)
-    return Response(buf.getvalue(), mimetype="image/png")
-
-if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=int(os.getenv("PORT", "5000")))
-
-import os
-import time
-from threading import Lock
-from flask import jsonify, request
 
 DEVICES = ("line01", "line02", "line03")
 WINDOWS = ("5m", "15m", "1h", "all")
 TELEMETRY_FIELDS = (
-    "temperature", "vibration", "rpm", "throughput", "latency_ms", "defect_count",
-    "power_kw", "pressure_bar", "humidity_pct", "queue_depth", "voltage_v", "uptime_s",
+    "temperature",
+    "vibration",
+    "rpm",
+    "throughput",
+    "latency_ms",
+    "defect_count",
+    "power_kw",
+    "pressure_bar",
+    "humidity_pct",
+    "queue_depth",
+    "voltage_v",
+    "uptime_s",
 )
 
 _STATE_LOCK = Lock()
@@ -81,8 +36,7 @@ _ALERTS = []
 def _compute_status(last_seen):
     if last_seen is None:
         return "unavailable"
-    age = time.time() - last_seen
-    return "live" if age <= 30 else "stale"
+    return "live" if (time.time() - last_seen) <= 30 else "stale"
 
 
 def _compute_deltas(prev_t, curr_t):
@@ -90,8 +44,10 @@ def _compute_deltas(prev_t, curr_t):
         return {k: None for k in TELEMETRY_FIELDS}
     out = {}
     for k in TELEMETRY_FIELDS:
-        if isinstance(curr_t.get(k), (int, float)) and isinstance(prev_t.get(k), (int, float)):
-            out[k] = round(curr_t[k] - prev_t[k], 3)
+        prev_v = prev_t.get(k)
+        curr_v = curr_t.get(k)
+        if isinstance(prev_v, (int, float)) and isinstance(curr_v, (int, float)):
+            out[k] = round(curr_v - prev_v, 3)
         else:
             out[k] = None
     return out
@@ -99,12 +55,15 @@ def _compute_deltas(prev_t, curr_t):
 
 def _evaluate_alerts(device_id, t):
     alerts = []
-    if (t.get("temperature") or 0) >= 75:
-        alerts.append({"device_id": device_id, "severity": "WARN", "message": f"High temperature: {t['temperature']}C"})
-    if (t.get("latency_ms") or 0) >= 120:
-        alerts.append({"device_id": device_id, "severity": "WARN", "message": f"High latency: {t['latency_ms']}ms"})
-    if (t.get("defect_count") or 0) >= 5:
-        alerts.append({"device_id": device_id, "severity": "CRIT", "message": f"Defect spike: {t['defect_count']}"})
+    temp = t.get("temperature")
+    latency = t.get("latency_ms")
+    defects = t.get("defect_count")
+    if isinstance(temp, (int, float)) and temp >= 75:
+        alerts.append({"device_id": device_id, "severity": "WARN", "message": f"High temperature: {temp}C"})
+    if isinstance(latency, (int, float)) and latency >= 120:
+        alerts.append({"device_id": device_id, "severity": "WARN", "message": f"High latency: {latency}ms"})
+    if isinstance(defects, (int, float)) and defects >= 5:
+        alerts.append({"device_id": device_id, "severity": "CRIT", "message": f"Defect spike: {defects}"})
     return alerts
 
 
@@ -114,10 +73,12 @@ def _record_event(event):
         device_id = "line01"
     topic = str(event.get("topic") or f"group04/run-01/0/{device_id}/telemetry")
     run_id = str(event.get("run_id") or "run-01")
-    seq = str(event.get("sequence_number") if event.get("sequence_number") is not None else "0")
+    seq_raw = event.get("sequence_number")
+    seq = str(seq_raw if seq_raw is not None else "0")
     dedup_key = (topic, run_id, seq)
 
-    telemetry = {k: event.get("telemetry", event).get(k) for k in TELEMETRY_FIELDS}
+    src = event.get("telemetry") if isinstance(event.get("telemetry"), dict) else event
+    telemetry = {k: src.get(k) for k in TELEMETRY_FIELDS}
     now = time.time()
 
     with _STATE_LOCK:
@@ -126,15 +87,14 @@ def _record_event(event):
         _SEEN_KEYS.add(dedup_key)
         prev = _HISTORY[device_id][-1]["telemetry"] if _HISTORY[device_id] else None
         deltas = _compute_deltas(prev, telemetry)
-        entry = {
+        _HISTORY[device_id].append({
             "ts": now,
             "topic": topic,
             "run_id": run_id,
             "sequence_number": seq,
             "telemetry": telemetry,
             "deltas": deltas,
-        }
-        _HISTORY[device_id].append(entry)
+        })
         _HISTORY[device_id] = _HISTORY[device_id][-200:]
         for al in _evaluate_alerts(device_id, telemetry):
             _ALERTS.insert(0, al)
@@ -155,6 +115,68 @@ def _record_event(event):
             pass
 
     return {"accepted": True, "duplicate": False, "device_id": device_id}
+
+
+@app.route("/health")
+def health():
+    return jsonify({"group": 4, "status": "ok"})
+
+
+@app.route("/")
+def index():
+    html = """<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Group 4 — Smart Production Line Monitoring</title>
+  <link rel="stylesheet" href="/static/dashboard.css">
+</head>
+<body>
+  <header class="top">
+    <div>
+      <h1>Group 4 — Smart Production Line Monitoring</h1>
+      <div class="meta">Status: OK | Topic prefix: group04/# | Auto-refresh: 3s</div>
+    </div>
+    <div class="controls">
+      <select id="deviceFilter" aria-label="Device filter">
+        <option value="all">all</option>
+        <option value="line01">line01</option>
+        <option value="line02">line02</option>
+        <option value="line03">line03</option>
+      </select>
+      <select id="windowFilter" aria-label="Window filter">
+        <option value="5m">5m</option>
+        <option value="15m" selected>15m</option>
+        <option value="1h">1h</option>
+        <option value="all">all</option>
+      </select>
+      <button id="refreshBtn" type="button">Refresh</button>
+    </div>
+  </header>
+
+  <section id="lineCards" class="grid"></section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Charts & Telemetry Series</h2>
+      <div id="chartMeta" class="meta"></div>
+    </div>
+    <div class="charts">
+      <img src="/charts/throughput.png" alt="Telemetry Events per Run">
+      <img src="/charts/latency.png" alt="MQTT Broker Latency">
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Alerts</h2>
+    <div id="alertsList"></div>
+  </section>
+
+  <script src="/static/dashboard.js"></script>
+</body>
+</html>"""
+    return Response(html, mimetype="text/html")
 
 
 @app.route("/api/state")
@@ -223,3 +245,40 @@ def api_ingest():
         except Exception:
             return jsonify({"error": "parse failed"}), 400
     return jsonify(_record_event(body)), 200
+
+
+@app.route("/charts/throughput.png")
+def throughput_chart():
+    fig, ax = plt.subplots(figsize=(7, 3))
+    runs = ["Run 1", "Run 2", "Run 3", "Run 4"]
+    events = [120, 145, 138, 160]
+    ax.bar(runs, events)
+    ax.set_title("Telemetry Events per Run")
+    ax.set_ylabel("Events")
+    buf = io.BytesIO()
+    fig.tight_layout()
+    fig.savefig(buf, format="png")
+    plt.close(fig)
+    buf.seek(0)
+    return Response(buf.getvalue(), mimetype="image/png")
+
+
+@app.route("/charts/latency.png")
+def latency_chart():
+    fig, ax = plt.subplots(figsize=(7, 3))
+    seq = [1, 2, 3, 4, 5, 6]
+    ms = [18, 22, 19, 25, 20, 17]
+    ax.plot(seq, ms, marker="o")
+    ax.set_title("MQTT Broker Latency (ms)")
+    ax.set_xlabel("Sequence")
+    ax.set_ylabel("ms")
+    buf = io.BytesIO()
+    fig.tight_layout()
+    fig.savefig(buf, format="png")
+    plt.close(fig)
+    buf.seek(0)
+    return Response(buf.getvalue(), mimetype="image/png")
+
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=int(os.getenv("PORT", "5000")))
