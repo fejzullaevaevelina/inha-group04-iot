@@ -12,7 +12,7 @@ IoT monitoring system for a smart production line built with MQTT over TLS, Pyth
 
 ## Architecture & Tech Stack
 
-* Telemetry Ingestion: MQTT over TLS (`group04/#`, port `8883`)
+* Telemetry Ingestion: MQTT over TLS (`mqtt.digi2t.uz`, port `8883`, Anonymous auth, JSON, `1s` interval, topic prefix `group04/#`)
 * Backend & Web Dashboard: Python 3, Flask, HTML/CSS/JavaScript (polling `/api/state` and `/api/charts`), Matplotlib
 * Database: MySQL 8.4 (`sql/init.sql`, unique key `(topic, run_id, sequence_number)`)
 * Testing: Pytest (`tests/`)
@@ -35,6 +35,7 @@ IoT monitoring system for a smart production line built with MQTT over TLS, Pyth
 
 * Real broker credentials, database passwords, and the official Data Dictionary are not stored in this repository.
 * Copy `.env.example` to `.env` locally (or configure Jenkins Credentials / secrets in CI) before connecting to an external broker.
+* Fallback mode: `scripts/sim_mqtt.py` supports local HTTP-ingest simulation (`RUN_ID=zoom-demo-01 python3 scripts/sim_mqtt.py`) if external broker access is unavailable.
 * `fixtures/group04_sample.json` is provided as a local stub for development and automated testing.
 
 ## Quick Start
@@ -47,7 +48,7 @@ Local/manual demo run (matches 127.0.0.1 binding used in WSL 2 verification):
 
 Bash
 docker build --no-cache -t group04-iot:latest .
-docker run -d --name group04-iot -p 127.0.0.1:5000:5000 group04-iot:latest
+docker run -d --name group04-iot --env-file .env -p 127.0.0.1:5000:5000 group04-iot:latest
 CI image naming used in Jenkinsfile:
 
 Bash
