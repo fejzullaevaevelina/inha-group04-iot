@@ -279,12 +279,32 @@ def api_ingest():
 
 @app.route("/charts/throughput.png")
 def throughput_chart():
+    device = request.args.get("device", "all")
+    targets = DEVICES if device == "all" else ((device,) if device in DEVICES else DEVICES)
+    with _STATE_LOCK:
+        snap = {d: list(_HISTORY.get(d, [])[-60:]) for d in targets}
+
     fig, ax = plt.subplots(figsize=(7, 3))
-    runs = ["Run 1", "Run 2", "Run 3", "Run 4"]
-    events = [120, 145, 138, 160]
-    ax.bar(runs, events)
-    ax.set_title("Telemetry Events per Run")
-    ax.set_ylabel("Events")
+    labels, means = [], []
+    for d in targets:
+        vals = [
+            float(it["telemetry"]["throughput"])
+            for it in snap.get(d, [])
+            if isinstance(it, dict)
+            and isinstance(it.get("telemetry"), dict)
+            and isinstance(it["telemetry"].get("throughput"), (int, float))
+        ]
+        if vals:
+            labels.append(d)
+            means.append(sum(vals) / len(vals))
+
+    if labels:
+        ax.bar(labels, means)
+        ax.set_ylabel("Avg throughput")
+    else:
+        ax.text(0.5, 0.5, "Waiting for throughput telemetry", ha="center", va="center")
+
+    ax.set_title(f"Throughput by Line ({device})")
     buf = io.BytesIO()
     fig.tight_layout()
     fig.savefig(buf, format="png")
@@ -295,13 +315,34 @@ def throughput_chart():
 
 @app.route("/charts/latency.png")
 def latency_chart():
+    device = request.args.get("device", "all")
+    targets = DEVICES if device == "all" else ((device,) if device in DEVICES else DEVICES)
+    with _STATE_LOCK:
+        snap = {d: list(_HISTORY.get(d, [])[-30:]) for d in targets}
+
     fig, ax = plt.subplots(figsize=(7, 3))
-    seq = [1, 2, 3, 4, 5, 6]
-    ms = [18, 22, 19, 25, 20, 17]
-    ax.plot(seq, ms, marker="o")
-    ax.set_title("MQTT Broker Latency (ms)")
-    ax.set_xlabel("Sequence")
-    ax.set_ylabel("ms")
+    plotted = False
+    for d in targets:
+        vals = [
+            float(it["telemetry"]["temperature"])
+            for it in snap.get(d, [])
+            if isinstance(it, dict)
+            and isinstance(it.get("telemetry"), dict)
+            and isinstance(it["telemetry"].get("temperature"), (int, float))
+        ]
+        if vals:
+            ax.plot(range(1, len(vals) + 1), vals, marker="o", label=d)
+            plotted = True
+
+    ax.axhline(75, linestyle="--", linewidth=1)
+    if plotted and len(targets) > 1:
+        ax.legend(loc="upper right", fontsize=8)
+    if not plotted:
+        ax.text(0.5, 0.5, "Waiting for temperature telemetry", ha="center", va="center")
+
+    ax.set_title(f"Temperature Trend & 75C Threshold ({device})")
+    ax.set_xlabel("Recent samples")
+    ax.set_ylabel("C")
     buf = io.BytesIO()
     fig.tight_layout()
     fig.savefig(buf, format="png")
