@@ -15,16 +15,17 @@ WINDOWS = ("5m", "15m", "1h", "all")
 TELEMETRY_FIELDS = (
     "temperature",
     "vibration",
-    "rpm",
     "throughput",
-    "latency_ms",
     "defect_count",
     "power_kw",
     "pressure_bar",
-    "humidity_pct",
     "queue_depth",
-    "voltage_v",
-    "uptime_s",
+    "cycle_time_s",
+    "conveyor_speed_m_s",
+    "produced_total",
+    "good_total",
+    "machine_running",
+    "synthetic",
 )
 
 _STATE_LOCK = Lock()

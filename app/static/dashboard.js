@@ -1,6 +1,8 @@
 const FIELDS = [
-  "temperature", "vibration", "rpm", "throughput", "latency_ms", "defect_count",
-  "power_kw", "pressure_bar", "humidity_pct", "queue_depth", "voltage_v", "uptime_s"
+  "temperature", "vibration", "throughput", "defect_count",
+  "power_kw", "pressure_bar", "queue_depth",
+  "cycle_time_s", "conveyor_speed_m_s", "produced_total", "good_total",
+  "machine_running", "synthetic"
 ];
 
 function badgeClass(status) {
