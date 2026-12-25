@@ -56,6 +56,22 @@ def _compute_deltas(prev_t, curr_t):
 
 _LAST_DEFECTS = {}
 
+def _collapse_alerts(alerts):
+    collapsed = {}
+    for a in alerts or []:
+        msg = str(a.get("message", ""))
+        if msg.startswith("High temperature"):
+            kind = "temp"
+        elif msg == "Line stopped":
+            kind = "stop"
+        elif msg.startswith("Defect"):
+            kind = "defect"
+        else:
+            kind = msg
+        key = (a.get("device_id"), a.get("severity"), kind)
+        collapsed[key] = a
+    return list(collapsed.values())
+
 def _evaluate_alerts(device_id, t):
     alerts = []
     temp = t.get("temperature")
@@ -221,7 +237,7 @@ def api_state():
             })
         alerts = list(_ALERTS)
 
-    return jsonify({"device": device, "window": win, "lines": lines, "alerts": alerts})
+    return jsonify({"device": device, "window": win, "lines": lines, "alerts": _collapse_alerts(alerts)})
 
 
 @app.route("/api/charts")
