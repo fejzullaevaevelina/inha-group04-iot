@@ -54,17 +54,30 @@ def _compute_deltas(prev_t, curr_t):
     return out
 
 
+_LAST_DEFECTS = {}
+
 def _evaluate_alerts(device_id, t):
     alerts = []
     temp = t.get("temperature")
     latency = t.get("latency_ms")
     defects = t.get("defect_count")
+    running = t.get("machine_running")
+
     if isinstance(temp, (int, float)) and temp >= 75:
         alerts.append({"device_id": device_id, "severity": "WARN", "message": f"High temperature: {temp}C"})
     if isinstance(latency, (int, float)) and latency >= 120:
         alerts.append({"device_id": device_id, "severity": "WARN", "message": f"High latency: {latency}ms"})
-    if isinstance(defects, (int, float)) and defects >= 5:
-        alerts.append({"device_id": device_id, "severity": "CRIT", "message": f"Defect spike: {defects}"})
+    if running is False or running == 0:
+        alerts.append({"device_id": device_id, "severity": "WARN", "message": "Line stopped"})
+
+    if isinstance(defects, (int, float)):
+        prev = _LAST_DEFECTS.get(device_id)
+        _LAST_DEFECTS[device_id] = defects
+        if prev is not None and defects > prev:
+            delta = defects - prev
+            if delta >= 3:
+                alerts.append({"device_id": device_id, "severity": "CRIT", "message": f"Defect spike: +{delta}"})
+
     return alerts
 
 
